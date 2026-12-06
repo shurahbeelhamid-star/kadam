@@ -177,10 +177,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [data, ready, flush]);
 
   // ---------- day change and app return ----------
+  const [activeTick, setActiveTick] = useState(0);
   useEffect(() => {
     const sub = AppState.addEventListener('change', (s) => {
-      if (s === 'active') setDay(today());
-      else flush();
+      if (s === 'active') {
+        setDay(today());
+        // Notification permission may have been changed in phone settings meanwhile.
+        setActiveTick((n) => n + 1);
+      } else flush();
     });
     return () => sub.remove();
   }, [flush]);
@@ -224,7 +228,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       syncReminders(latest.current, t, nameOf);
     }, 1200);
     return () => clearTimeout(id);
-  }, [data.habits, data.logs, data.settings, data.checkIns, day, ready, t, nameOf]);
+  }, [data.habits, data.logs, data.settings, data.checkIns, day, activeTick, ready, t, nameOf]);
 
   // ---------- actions ----------
   const hapticsOn = data.settings.haptics;
@@ -275,9 +279,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setData((p) => {
       const i = p.habits.findIndex((x) => x.id === h.id);
       if (i >= 0) {
+        const old = p.habits[i];
         const habits = [...p.habits];
         habits[i] = h;
-        return { ...p, habits };
+        if (old.kind === h.kind) return { ...p, habits };
+        // The type changed (for example from "count" to "do"): keep each day as done or not done.
+        const logs: Data['logs'] = {};
+        for (const [k, row] of Object.entries(p.logs)) {
+          if (!(h.id in row)) {
+            logs[k] = row;
+            continue;
+          }
+          const r = { ...row };
+          const v = r[h.id];
+          const wasDone = old.kind === 'count' ? v >= Math.max(1, old.target) : v === 1;
+          if (wasDone) r[h.id] = h.kind === 'count' ? Math.max(1, h.target) : 1;
+          else delete r[h.id];
+          if (Object.keys(r).length) logs[k] = r;
+        }
+        return { ...p, habits, logs };
       }
       return { ...p, habits: [...p.habits, { ...h, order: nextOrder(p.habits) }] };
     });
