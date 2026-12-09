@@ -1,8 +1,10 @@
 // Backup to a file the user keeps, and a strict check when a file is restored:
 // only clean, expected data is accepted, so a wrong or damaged file cannot break the app.
 import * as DocumentPicker from 'expo-document-picker';
-import { File, Paths } from 'expo-file-system';
+import { Directory, File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
+import { Platform } from 'react-native';
+import { countryByIso2 } from '../data/countries';
 import { isValidKey, isValidTime, today } from './dates';
 import type { Category, ChallengeRun, Data, Habit, HabitKind, Lang, Logs, Schedule, Settings, Todo } from './types';
 import { CATEGORIES, LANGS } from './types';
@@ -100,10 +102,15 @@ export function cleanData(raw: any, fallbackSettings: Settings, fromFile = false
     checkInTime: isValidTime(s.checkInTime) ? s.checkInTime : fallbackSettings.checkInTime,
     haptics: typeof s.haptics === 'boolean' ? s.haptics : fallbackSettings.haptics,
     onboarded: fromFile || s.onboarded === true,
+    country: typeof s.country === 'string' && countryByIso2(s.country) ? s.country.toUpperCase() : fallbackSettings.country,
   };
 
   const checkIns = (Array.isArray(raw.checkIns) ? raw.checkIns : []).filter(isValidKey).slice(-3000);
   return { habits, logs, todos, challenges, settings, checkIns };
+}
+
+function backupText(data: Data): string {
+  return JSON.stringify({ app: 'kadam', version: 1, exportedAt: new Date().toISOString(), data });
 }
 
 export async function exportBackup(data: Data): Promise<boolean> {
@@ -111,7 +118,7 @@ export async function exportBackup(data: Data): Promise<boolean> {
     const file = new File(Paths.cache, `kadam-backup-${today()}.json`);
     if (file.exists) file.delete();
     file.create();
-    file.write(JSON.stringify({ app: 'kadam', version: 1, exportedAt: new Date().toISOString(), data }));
+    file.write(backupText(data));
     if (!(await Sharing.isAvailableAsync())) return false;
     await Sharing.shareAsync(file.uri, { mimeType: 'application/json', dialogTitle: 'Kadam backup' });
     return true;
@@ -134,5 +141,113 @@ export async function pickBackup(fallback: Settings): Promise<Data | null | 'bad
     return cleanData(parsed.data, fallback, true) || 'bad';
   } catch {
     return 'bad';
+  }
+}
+
+// ---------- Weekly automatic backup file ----------
+// The user picks a folder on the phone once (Android's own folder picker). Kadam then
+// writes a backup file there every week by itself and keeps the newest few files.
+// Nothing goes over the internet: the app has no internet permission at all.
+
+/** Backup bookkeeping. Kept apart from the habit data, because a picked folder only works on this phone. */
+export type BackupMeta = {
+  /** Last time the user saved a backup file with the Save button (ISO time). */
+  lastFileAt?: string;
+  /** Last weekly automatic file (ISO time). */
+  lastAutoAt?: string;
+  folderUri?: string;
+  folderLabel?: string;
+  /** Automatic files Kadam wrote, newest last, so old ones can be removed. */
+  autoFiles: { day: string; uri: string }[];
+  /** The last automatic write failed (folder deleted, or permission gone after a phone change). */
+  autoError?: boolean;
+  /** Weekly reminder to keep a copy outside the phone. */
+  remind: boolean;
+};
+
+export const KEEP_AUTO_FILES = 4;
+export const WEEK_MS = 7 * 86400000;
+
+export function emptyMeta(): BackupMeta {
+  return { autoFiles: [], remind: true };
+}
+
+export function cleanMeta(raw: any): BackupMeta {
+  const m = emptyMeta();
+  if (!raw || typeof raw !== 'object') return m;
+  const iso = (v: unknown) => (typeof v === 'string' && !isNaN(Date.parse(v)) ? v : undefined);
+  m.lastFileAt = iso(raw.lastFileAt);
+  m.lastAutoAt = iso(raw.lastAutoAt);
+  if (typeof raw.folderUri === 'string' && /^content:\/\//.test(raw.folderUri) && raw.folderUri.length < 2000) {
+    m.folderUri = raw.folderUri;
+    m.folderLabel = str(raw.folderLabel, 200) || undefined;
+  }
+  m.autoFiles = (Array.isArray(raw.autoFiles) ? raw.autoFiles : [])
+    .filter((f: any) => f && isValidKey(f.day) && typeof f.uri === 'string' && f.uri.length < 2000)
+    .slice(-20)
+    .map((f: any) => ({ day: f.day, uri: f.uri }));
+  m.autoError = raw.autoError === true || undefined;
+  m.remind = raw.remind !== false;
+  return m;
+}
+
+/** A short readable name for a picked folder, e.g. "Documents/Kadam". */
+export function folderLabelOf(uri: string): string {
+  try {
+    const decoded = decodeURIComponent(uri);
+    const tree = decoded.split('/tree/')[1] || decoded;
+    const path = tree.split('/document/')[0];
+    const afterColon = path.includes(':') ? path.slice(path.indexOf(':') + 1) : path;
+    return afterColon.replace(/\/+$/, '') || path || 'Folder';
+  } catch {
+    return 'Folder';
+  }
+}
+
+export function autoSupported(): boolean {
+  return Platform.OS === 'android';
+}
+
+/** Opens Android's folder picker. null = cancelled or not possible. */
+export async function pickFolder(): Promise<{ uri: string; label: string } | null> {
+  if (!autoSupported()) return null;
+  try {
+    const dir = await Directory.pickDirectoryAsync();
+    if (!dir?.uri) return null;
+    return { uri: dir.uri, label: folderLabelOf(dir.uri) };
+  } catch {
+    return null;
+  }
+}
+
+/** Writes this week's automatic backup file and removes old ones. Returns the new list of files, or null on failure. */
+export function writeAutoFile(folderUri: string, data: Data, prev: BackupMeta['autoFiles']): BackupMeta['autoFiles'] | null {
+  try {
+    const day = today();
+    const dir = new Directory(folderUri);
+    let files = [...prev];
+    // One file per day at most: replace today's file if it exists.
+    for (const f of files.filter((x) => x.day === day)) {
+      try {
+        new File(f.uri).delete();
+      } catch {
+        // already gone
+      }
+    }
+    files = files.filter((x) => x.day !== day);
+    const file = dir.createFile(`kadam-auto-${day}.json`, 'application/json');
+    file.write(backupText(data));
+    files.push({ day, uri: file.uri });
+    while (files.length > KEEP_AUTO_FILES) {
+      const old = files.shift()!;
+      try {
+        new File(old.uri).delete();
+      } catch {
+        // the user may have moved or deleted it already
+      }
+    }
+    return files;
+  } catch {
+    return null;
   }
 }

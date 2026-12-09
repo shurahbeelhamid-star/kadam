@@ -1,5 +1,5 @@
 // Full legal texts. The English text is the official version.
-export const LEGAL_DATE = '6 December 2026';
+export const LEGAL_DATE = '9 December 2026';
 
 type Doc = { title: string; sections: { h: string; p: string }[] };
 
@@ -13,7 +13,7 @@ export const LEGAL: Record<'privacy' | 'terms' | 'health', Doc> = {
       },
       {
         h: 'Information stored on your phone',
-        p: 'Kadam stores the habits you create, your daily check-ins and history, your tasks, your reminder times and your app settings (such as language and theme). This information is saved only in the app’s private storage on your device. DataPips does not receive, see or store any of it.',
+        p: 'Kadam stores the habits you create, your daily check-ins and history, your tasks, your reminder times and your app settings (such as language, country and theme). This information is saved only in the app’s private storage on your device. DataPips does not receive, see or store any of it. Your phone’s region is read on your device only to suggest your country, which you can change at any time; the country only decides which food ideas and examples you see.',
       },
       {
         h: 'Information we collect',
@@ -25,7 +25,7 @@ export const LEGAL: Record<'privacy' | 'terms' | 'health', Doc> = {
       },
       {
         h: 'Backups',
-        p: 'If you choose “Save backup file”, Kadam creates a file with your data and opens your phone’s share menu. You decide where that file goes (for example Google Drive, email or WhatsApp), and that service’s own privacy policy applies to it. If Android backup is turned on in your phone settings, Android may also back up Kadam’s data to your own Google account. This is handled by Google under Google’s privacy policy; DataPips cannot access it.',
+        p: 'If you choose “Save backup file”, Kadam creates a file with your data and opens your phone’s share menu. You decide where that file goes (for example Google Drive, email or WhatsApp), and that service’s own privacy policy applies to it. If you choose a folder for the weekly backup file, Kadam saves a backup file in that folder on your phone once a week and keeps only the newest few; you can stop this at any time. Progress reports (PDF) are made on your phone and shared only where you choose. If Android backup is turned on in your phone settings, Android may also back up Kadam’s data to your own Google account. This is handled by Google under Google’s privacy policy; DataPips cannot access it.',
       },
       {
         h: 'Deleting your data',

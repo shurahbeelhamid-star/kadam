@@ -2,7 +2,8 @@ import { router } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { TEMPLATES, pick } from '../data/library';
+import { pick, templatesFor } from '../data/library';
+import { CountryButton } from '../components/CountryPicker';
 import { Button, Chip, Icon, LogoMark, Toggle, Txt, useRow } from '../components/ui';
 import { TimePicker } from '../components/TimePicker';
 import { fmtTime } from '../lib/format';
@@ -32,7 +33,7 @@ export default function Welcome() {
   const [picker, setPicker] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const templates = useMemo(() => TEMPLATES.filter((tp) => cats.includes(tp.category)), [cats]);
+  const templates = useMemo(() => templatesFor(app.region).filter((tp) => cats.includes(tp.category)), [cats, app.region]);
 
   const goHabits = () => {
     const pre: string[] = [];
@@ -80,7 +81,7 @@ export default function Welcome() {
                   {t.language}
                 </Txt>
               </View>
-              <View style={{ flexDirection: row, flexWrap: 'wrap', gap: 8 }}>
+              <View style={{ flexDirection: row, flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
                 {LANGS.map((l) => (
                   <Pressable
                     key={l}
@@ -95,6 +96,18 @@ export default function Welcome() {
                   </Pressable>
                 ))}
               </View>
+            </View>
+            <View style={{ gap: 8 }}>
+              <View style={{ flexDirection: row, alignItems: 'center', gap: 6 }}>
+                <Icon name="earth-outline" size={18} color={colors.muted} />
+                <Txt size={14} weight="bold" color={colors.muted}>
+                  {t.country}
+                </Txt>
+              </View>
+              <CountryButton />
+              <Txt size={13} color={colors.muted}>
+                {t.countryHint}
+              </Txt>
             </View>
           </>
         ) : null}
@@ -220,7 +233,7 @@ export default function Welcome() {
 const styles = StyleSheet.create({
   dots: { justifyContent: 'center', gap: 6, paddingTop: 14 },
   dot: { height: 8, borderRadius: 4 },
-  lang: { borderWidth: 1.5, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 8 },
+  lang: { borderWidth: 1.5, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 8, justifyContent: 'center' },
   catCard: { borderWidth: 1.5, borderRadius: 16, padding: 14, alignItems: 'center', gap: 12 },
   catIcon: { width: 48, height: 48, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   tick: { width: 26, height: 26, borderRadius: 13, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },

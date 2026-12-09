@@ -1,7 +1,9 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import { useCountryLabel } from '../../components/CountryPicker';
 import { Card, EmptyState, Header, Icon, IconButton, Num, Screen, Txt, useRow } from '../../components/ui';
+import { exampleFor } from '../../data/library';
 import { addDays, keyOf, today } from '../../lib/dates';
 import { fmtShortDay, fmtTime, monthTitle } from '../../lib/format';
 import { bestStreak, currentStreak, isDoneValue, nextMilestone, plannedOn, rate, tally, valueOf } from '../../lib/logic';
@@ -22,6 +24,7 @@ export default function HabitDetails() {
   const h = data.habits.find((x) => x.id === id);
   const now = new Date();
   const [ym, setYm] = useState({ y: now.getFullYear(), m: now.getMonth() });
+  const country = useCountryLabel();
 
   if (!h) {
     return (
@@ -106,6 +109,22 @@ export default function HabitDetails() {
         <View style={[styles.note, { backgroundColor: h.color + '12', borderColor: h.color + '40' }]}>
           <Txt size={14} color={colors.textSoft}>
             {h.note}
+          </Txt>
+        </View>
+      ) : null}
+
+      {exampleFor(h.templateId, app.region, app.lang) ? (
+        <View style={[styles.note, { backgroundColor: colors.cardSoft, borderColor: colors.border, gap: 4 }]}>
+          <View style={{ flexDirection: row, alignItems: 'center', gap: 6 }}>
+            <Txt size={15} lang="en">
+              {country.flag}
+            </Txt>
+            <Txt size={13} weight="bold" color={colors.textSoft}>
+              {t.ideasFor(country.name)}
+            </Txt>
+          </View>
+          <Txt size={14} color={colors.text}>
+            {exampleFor(h.templateId, app.region, app.lang)}
           </Txt>
         </View>
       ) : null}

@@ -94,4 +94,4 @@ export const CONTACT_EMAIL = 'datapips.app@gmail.com';
 export const WEBSITE = 'datapips.net';
 export const PRIVACY_URL = 'https://datapips.net/kadam-privacy/';
 export const PLAY_URL = 'https://play.google.com/store/apps/details?id=net.datapips.kadam';
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '1.1.0';

@@ -43,7 +43,7 @@ export default function EditHabit() {
   const days = schedule.type === 'days' ? schedule.days : [0, 1, 2, 3, 4, 5, 6];
   const weekOrder = useMemo(() => Array.from({ length: 7 }, (_, i) => (data.settings.weekStart + i) % 7), [data.settings.weekStart]);
 
-  const inputStyle = [styles.input, textLook(lang, 16, 'regular'), { color: colors.text, backgroundColor: colors.card, borderColor: colors.border, textAlign: rtl ? 'right' : 'left' } as const];
+  const inputStyle = [styles.input, textLook(lang, 16, 'regular', true), { color: colors.text, backgroundColor: colors.card, borderColor: colors.border, textAlign: rtl ? 'right' : 'left' } as const];
 
   const pickCategory = (c: Category) => {
     setCategory(c);

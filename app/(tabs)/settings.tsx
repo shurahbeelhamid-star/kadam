@@ -1,15 +1,14 @@
 import { router, useFocusEffect } from 'expo-router';
 import React, { useCallback, useState } from 'react';
 import { Linking, Pressable, Share, StyleSheet, View } from 'react-native';
+import { CountrySheet, useCountryLabel } from '../../components/CountryPicker';
 import { TimePicker } from '../../components/TimePicker';
 import { Card, Chip, Confirm, Divider, Icon, ListRow, LogoMark, Notice, Screen, SectionTitle, Sheet, Toggle, Txt, useRow } from '../../components/ui';
-import { exportBackup, pickBackup } from '../../lib/backup';
 import { fmtTime } from '../../lib/format';
 import { LANG_NAMES } from '../../lib/i18n';
 import { askExact, askPermission, exactAllowed, hasPermission, openAppSettings } from '../../lib/notify';
 import { useApp } from '../../lib/store';
 import { APP_VERSION, CONTACT_EMAIL, PLAY_URL } from '../../lib/theme';
-import type { Data } from '../../lib/types';
 import { LANGS } from '../../lib/types';
 
 export default function Settings() {
@@ -18,9 +17,10 @@ export default function Settings() {
   const row = useRow();
   const s = data.settings;
   const [langOpen, setLangOpen] = useState(false);
+  const [countryOpen, setCountryOpen] = useState(false);
+  const country = useCountryLabel();
   const [timeOpen, setTimeOpen] = useState(false);
   const [notice, setNotice] = useState('');
-  const [restore, setRestore] = useState<Data | null>(null);
   const [wipe, setWipe] = useState(false);
   const [notifOk, setNotifOk] = useState(true);
   const [exactOk, setExactOk] = useState(true);
@@ -32,18 +32,6 @@ export default function Settings() {
     exactAllowed().then(setExactOk);
   }, []);
   useFocusEffect(refresh);
-
-  const doExport = async () => {
-    const ok = await exportBackup(data);
-    if (!ok) setNotice(t.backupFailed);
-  };
-
-  const doPick = async () => {
-    const res = await pickBackup(s);
-    if (res === null) return;
-    if (res === 'bad') setNotice(t.restoreBad);
-    else setRestore(res);
-  };
 
   const setCheckIn = async (v: boolean) => {
     app.updateSettings({ checkIn: v });
@@ -71,6 +59,18 @@ export default function Settings() {
 
       <Card style={{ gap: 0, paddingVertical: 4 }}>
         <ListRow icon="language-outline" title={t.language} onPress={() => setLangOpen(true)} right={<Txt size={14} color={colors.muted} lang={lang}>{LANG_NAMES[lang]}</Txt>} />
+        <Divider />
+        <ListRow
+          icon="earth-outline"
+          title={t.country}
+          sub={t.countryHint}
+          onPress={() => setCountryOpen(true)}
+          right={
+            <Txt size={14} color={colors.muted} numberOfLines={1} style={{ maxWidth: 140 }}>
+              {`${country.flag} ${country.name}`}
+            </Txt>
+          }
+        />
         <Divider />
         <View style={{ paddingVertical: 10, gap: 8 }}>
           <View style={{ flexDirection: row, alignItems: 'center', gap: 12 }}>
@@ -139,13 +139,7 @@ export default function Settings() {
 
       <SectionTitle>{t.backup}</SectionTitle>
       <Card style={{ gap: 0, paddingVertical: 4 }}>
-        <Txt size={13} color={colors.muted} style={{ paddingVertical: 8 }}>
-          {t.backupText}
-        </Txt>
-        <Divider />
-        <ListRow icon="share-outline" title={t.saveBackup} onPress={doExport} />
-        <Divider />
-        <ListRow icon="download-outline" title={t.restoreBackup} onPress={doPick} />
+        <ListRow icon="cloud-upload-outline" title={t.backup} onPress={() => router.navigate('/backup')} />
       </Card>
 
       <SectionTitle>{t.about}</SectionTitle>
@@ -204,19 +198,9 @@ export default function Settings() {
         ))}
       </Sheet>
 
+      <CountrySheet visible={countryOpen} onClose={() => setCountryOpen(false)} />
       <TimePicker visible={timeOpen} value={s.checkInTime} onClose={() => setTimeOpen(false)} onPick={(v) => app.updateSettings({ checkInTime: v })} />
       <Notice visible={!!notice} text={notice} onClose={() => setNotice('')} />
-      <Confirm
-        visible={!!restore}
-        text={t.restoreConfirm}
-        okLabel={t.restoreBackup}
-        onCancel={() => setRestore(null)}
-        onOk={() => {
-          if (restore) app.replaceAll(restore);
-          setRestore(null);
-          setNotice(t.restoreDone);
-        }}
-      />
       <Confirm
         visible={wipe}
         text={t.deleteAllConfirm}

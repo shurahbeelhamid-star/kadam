@@ -32,7 +32,7 @@ const useLastResponse: () => Notifications.NotificationResponse | null | undefin
 
 /** Only these screens can be opened from a notification. */
 function safeUrl(url: unknown): string | null {
-  if (url === '/checkin') return url;
+  if (url === '/checkin' || url === '/backup') return url;
   if (typeof url === 'string' && /^\/habit\/[a-z0-9]{4,40}$/.test(url)) return url;
   return null;
 }
@@ -63,6 +63,7 @@ function Root() {
     if (habitId && !data.habits.some((h) => h.id === habitId)) return;
     setTimeout(() => {
       if (habitId) router.push({ pathname: '/habit/[id]', params: { id: habitId } });
+      else if (url === '/backup') router.navigate('/backup');
       else router.push('/checkin');
     }, 50);
   }, [show, lastResponse, data.settings.onboarded, data.habits]);

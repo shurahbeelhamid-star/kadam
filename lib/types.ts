@@ -66,6 +66,8 @@ export type Settings = {
   checkInTime: string; // HH:MM
   haptics: boolean;
   onboarded: boolean;
+  /** Two-letter country code (ISO 3166). Food ideas and examples follow it. */
+  country: string;
 };
 
 export type Data = {

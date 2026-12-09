@@ -47,6 +47,16 @@ export function detectLang(): Lang {
   return 'en';
 }
 
+/** The phone's country (two letters), used until the user picks one. */
+export function detectCountry(): string {
+  try {
+    for (const l of getLocales()) if (l.regionCode && /^[A-Za-z]{2}$/.test(l.regionCode)) return l.regionCode.toUpperCase();
+  } catch {
+    // fall through
+  }
+  return 'US';
+}
+
 /** 0 Sunday, 1 Monday, 6 Saturday, from the phone's calendar settings. */
 export function detectWeekStart(): 0 | 1 | 6 {
   try {

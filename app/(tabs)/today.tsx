@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { HabitRow } from '../../components/HabitRow';
+import { SeriousStrip } from '../../components/SeriousStrip';
 import { Card, EmptyState, Icon, IconButton, ListRow, Num, Ring, Screen, SectionTitle, Sheet, Txt, textLook, useRow } from '../../components/ui';
 import { addDays, parseKey, weekStartOf } from '../../lib/dates';
 import { fmtDay, fmtRelative } from '../../lib/format';
@@ -116,6 +117,8 @@ export default function Today() {
         </Card>
       ) : null}
 
+      {habits.length ? <SeriousStrip /> : null}
+
       {!isToday ? (
         <View style={[styles.banner, { flexDirection: row, backgroundColor: colors.cardSoft }]}>
           <Icon name={editable ? 'time-outline' : 'hourglass-outline'} size={16} color={colors.muted} />
@@ -216,7 +219,7 @@ export default function Today() {
             accessibilityLabel={t.addTask}
             style={[
               styles.input,
-              textLook(app.lang, 15, 'regular'),
+              textLook(app.lang, 15, 'regular', true),
               { color: colors.text, backgroundColor: colors.cardSoft, textAlign: rtl ? 'right' : 'left', paddingTop: app.lang === 'ur' ? 4 : 8 },
             ]}
           />

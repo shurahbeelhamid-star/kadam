@@ -12,12 +12,13 @@ const ICONS: Record<string, string> = {
   explore: 'compass',
   focus: 'timer',
   progress: 'stats-chart',
+  backup: 'cloud-upload',
   settings: 'settings',
 };
 
 /** Our own tab bar, so it mirrors for Urdu and Arabic and shows every script cleanly. */
 function TabBar({ state, emitter, navigateToTab }: BarProps) {
-  const { t, colors } = useApp();
+  const { t, colors, backupOverdue } = useApp();
   const insets = useSafeAreaInsets();
   const row = useRow();
   const labels: Record<string, string> = {
@@ -25,6 +26,7 @@ function TabBar({ state, emitter, navigateToTab }: BarProps) {
     explore: t.tabExplore,
     focus: t.tabFocus,
     progress: t.tabProgress,
+    backup: t.tabBackup,
     settings: t.tabSettings,
   };
   return (
@@ -46,8 +48,9 @@ function TabBar({ state, emitter, navigateToTab }: BarProps) {
           >
             <View style={[styles.pill, focused && { backgroundColor: colors.accentTint }]}>
               <Icon name={focused ? ICONS[route.name] : `${ICONS[route.name]}-outline`} size={22} color={color} />
+              {route.name === 'backup' && backupOverdue ? <View style={[styles.badge, { backgroundColor: colors.danger, borderColor: colors.card }]} /> : null}
             </View>
-            <Txt size={11} weight="semi" color={color} center numberOfLines={1}>
+            <Txt size={labels[route.name].length > 8 ? 10 : 11} weight="semi" color={color} center numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
               {labels[route.name]}
             </Txt>
           </Pressable>
@@ -65,6 +68,7 @@ export default function TabsLayout() {
       <Tabs.Screen name="explore" />
       <Tabs.Screen name="focus" />
       <Tabs.Screen name="progress" />
+      <Tabs.Screen name="backup" />
       <Tabs.Screen name="settings" />
     </Tabs>
   );
@@ -72,6 +76,7 @@ export default function TabsLayout() {
 
 const styles = StyleSheet.create({
   bar: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 6 },
-  item: { flex: 1, alignItems: 'center', gap: 0 },
-  pill: { paddingHorizontal: 16, paddingVertical: 3, borderRadius: 999 },
+  item: { flex: 1, alignItems: 'center', gap: 0, paddingHorizontal: 1 },
+  pill: { paddingHorizontal: 12, paddingVertical: 3, borderRadius: 999 },
+  badge: { position: 'absolute', top: 1, right: 8, width: 10, height: 10, borderRadius: 5, borderWidth: 1.5 },
 });

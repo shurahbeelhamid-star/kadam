@@ -3,6 +3,7 @@
 // This lets Kadam skip a reminder when the habit is already done and follow
 // "chosen days" and "times a week" habits exactly. The plan is rebuilt every time
 // the app opens or data changes, and Android keeps it after a phone restart.
+import { File, Paths } from 'expo-file-system';
 import * as Notifications from 'expo-notifications';
 import { Linking, Platform } from 'react-native';
 import { addDays, parseKey, today } from './dates';
@@ -15,6 +16,7 @@ const MAX_ALARMS = 240; // Android allows about 500 alarms per app; stay well un
 const CH_REMIND = 'reminders';
 const CH_TIMER = 'timer';
 const TIMER_ID = 'kadam-timer';
+const BACKUP_TIME = '20:00';
 
 let handlerSet = false;
 
@@ -104,9 +106,20 @@ function atTime(day: string, hhmm: string): Date {
 
 type Plan = { id: string; date: Date; title: string; body: string; data: Record<string, unknown> };
 
-export function buildPlan(data: Data, t: Strings, nameOf: (h: Habit) => string, now = new Date()): Plan[] {
+/**
+ * backupDue: the day the "keep a copy of your backup" reminder is due (or null).
+ * When that day has passed without a backup, it comes again every 7 days, never daily.
+ */
+export function buildPlan(data: Data, t: Strings, nameOf: (h: Habit) => string, backupDue: string | null = null, now = new Date()): Plan[] {
   const out: Plan[] = [];
   const start = today();
+  if (backupDue) {
+    let day = backupDue;
+    while (atTime(day, BACKUP_TIME).getTime() <= now.getTime() + 30000) day = addDays(day, 7);
+    if (day <= addDays(start, HORIZON_DAYS)) {
+      out.push({ id: `b-${day}`, date: atTime(day, BACKUP_TIME), title: t.notifBackupTitle, body: t.notifBackupBody, data: { url: '/backup' } });
+    }
+  }
   const habits = data.habits.filter((h) => !h.archived && h.reminders.length);
   for (let i = 0; i < HORIZON_DAYS; i++) {
     const day = addDays(start, i);
@@ -137,25 +150,45 @@ export function buildPlan(data: Data, t: Strings, nameOf: (h: Habit) => string, 
   return out.slice(0, MAX_ALARMS);
 }
 
+let freshChecked = false;
+
+/**
+ * After Android restores Kadam on a new phone (Google account backup), the list of planned
+ * reminders comes back but the phone's alarms do not. The cache folder is never backed up,
+ * so a missing marker there means: forget the old list and plan every reminder again.
+ */
+async function clearIfRestored() {
+  if (freshChecked || Platform.OS === 'web') return;
+  freshChecked = true;
+  try {
+    const marker = new File(Paths.cache, 'kadam-alarms-ok');
+    if (marker.exists) return;
+    await Notifications.cancelAllScheduledNotificationsAsync();
+    marker.create();
+  } catch {
+    // best effort
+  }
+}
+
 let running: Promise<void> | null = null;
 let again = false;
-let pending: { data: Data; t: Strings; nameOf: (h: Habit) => string } | null = null;
+let pending: { data: Data; t: Strings; nameOf: (h: Habit) => string; backupDue: string | null } | null = null;
 
 /** Rebuilds all reminders. Safe to call often: calls are merged and run one at a time. */
-export function syncReminders(data: Data, t: Strings, nameOf: (h: Habit) => string): Promise<void> {
+export function syncReminders(data: Data, t: Strings, nameOf: (h: Habit) => string, backupDue: string | null = null): Promise<void> {
   if (running) {
     again = true;
-    pending = { data, t, nameOf };
+    pending = { data, t, nameOf, backupDue };
     return running;
   }
   running = (async () => {
     try {
-      await doSync(data, t, nameOf);
+      await doSync(data, t, nameOf, backupDue);
       while (again && pending) {
         again = false;
         const p = pending;
         pending = null;
-        await doSync(p.data, p.t, p.nameOf);
+        await doSync(p.data, p.t, p.nameOf, p.backupDue);
       }
     } finally {
       running = null;
@@ -166,11 +199,12 @@ export function syncReminders(data: Data, t: Strings, nameOf: (h: Habit) => stri
   return running;
 }
 
-async function doSync(data: Data, t: Strings, nameOf: (h: Habit) => string) {
+async function doSync(data: Data, t: Strings, nameOf: (h: Habit) => string, backupDue: string | null) {
   try {
     if (!(await hasPermission())) return;
+    await clearIfRestored();
     await ensureChannels(t);
-    const plan = buildPlan(data, t, nameOf);
+    const plan = buildPlan(data, t, nameOf, backupDue);
     const wanted = new Map(plan.map((p) => [p.id, p]));
     const existing = await Notifications.getAllScheduledNotificationsAsync();
     const have = new Map<string, Notifications.NotificationRequest>();

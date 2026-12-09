@@ -2,16 +2,18 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Haptics from 'expo-haptics';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, useColorScheme } from 'react-native';
+import { regionOf, type Region } from '../data/countries';
 import { challengeById, pick, templateById, type Template } from '../data/library';
-import { cleanData } from './backup';
+import { cleanData, cleanMeta, emptyMeta, pickFolder, WEEK_MS, writeAutoFile, type BackupMeta } from './backup';
 import { addDays, daysBetween, parseKey, today } from './dates';
-import { detectLang, detectWeekStart, isRTL, STRINGS, type Strings } from './i18n';
+import { detectCountry, detectLang, detectWeekStart, isRTL, STRINGS, type Strings } from './i18n';
 import { cancelAllReminders, syncReminders } from './notify';
 import { CATEGORY_COLOR, dark as darkPalette, light as lightPalette, type Palette } from './theme';
 import type { Category, ChallengeRun, Data, Habit, Lang, Settings, Todo } from './types';
 
 const KEY = 'kadam.data.v1';
 const KEY_BAK = 'kadam.data.v1.bak';
+const KEY_META = 'kadam.backup.v1';
 const KNOWN_UNITS = ['times', 'glasses', 'pages', 'minutes', 'km'];
 
 export function newId(): string {
@@ -27,6 +29,7 @@ export function defaultSettings(): Settings {
     checkInTime: '21:00',
     haptics: true,
     onboarded: false,
+    country: detectCountry(),
   };
 }
 
@@ -71,6 +74,16 @@ type Ctx = {
   t: Strings;
   lang: Lang;
   rtl: boolean;
+  /** Food ideas and examples follow this region (from the chosen country). */
+  region: Region;
+  backup: BackupMeta;
+  /** No backup file saved outside the phone for a week or more. */
+  backupOverdue: boolean;
+  markFileSaved: () => void;
+  chooseFolder: () => Promise<'ok' | 'cancel' | 'fail'>;
+  forgetFolder: () => void;
+  runAutoBackup: (force?: boolean) => boolean;
+  setBackupRemind: (on: boolean) => void;
   colors: Palette;
   isDark: boolean;
   nameOf: (h: Habit) => string;
@@ -126,6 +139,9 @@ function nextOrder(habits: Habit[]) {
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [data, setData] = useState<Data>(() => emptyData());
+  const [meta, setMeta] = useState<BackupMeta>(emptyMeta);
+  const metaRef = useRef(meta);
+  metaRef.current = meta;
   const [ready, setReady] = useState(false);
   const [day, setDay] = useState(today());
   const scheme = useColorScheme();
@@ -149,11 +165,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           // try the next copy
         }
       }
+      let m = emptyMeta();
+      try {
+        const raw = await AsyncStorage.getItem(KEY_META);
+        if (raw) m = cleanMeta(JSON.parse(raw));
+      } catch {
+        // start with empty bookkeeping
+      }
       if (!alive) return;
       if (loaded) {
         setData(loaded);
+        latest.current = loaded;
         AsyncStorage.setItem(KEY_BAK, JSON.stringify(loaded)).catch(() => {});
       }
+      setMeta(m);
+      metaRef.current = m;
       setReady(true);
     })();
     return () => {
@@ -176,6 +202,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     saveTimer.current = setTimeout(flush, 250);
   }, [data, ready, flush]);
 
+  useEffect(() => {
+    if (!ready) return;
+    AsyncStorage.setItem(KEY_META, JSON.stringify(meta)).catch(() => {});
+  }, [meta, ready]);
+
+  // ---------- weekly automatic backup file ----------
+  const runAutoBackup = useCallback((force = false): boolean => {
+    const m = metaRef.current;
+    const d = latest.current;
+    if (!m.folderUri || !d.settings.onboarded || !d.habits.length) return false;
+    if (!force && m.lastAutoAt && Date.now() - Date.parse(m.lastAutoAt) < WEEK_MS) return false;
+    // Do not retry a broken folder on its own every time; the Backup tab asks the user to pick it again.
+    if (!force && m.autoError) return false;
+    const files = writeAutoFile(m.folderUri, d, m.autoFiles);
+    const next: BackupMeta = files ? { ...m, autoFiles: files, lastAutoAt: new Date().toISOString(), autoError: undefined } : { ...m, autoError: true };
+    metaRef.current = next;
+    setMeta(next);
+    return !!files;
+  }, []);
+
   // ---------- day change and app return ----------
   const [activeTick, setActiveTick] = useState(0);
   useEffect(() => {
@@ -184,10 +230,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setDay(today());
         // Notification permission may have been changed in phone settings meanwhile.
         setActiveTick((n) => n + 1);
-      } else flush();
+      } else {
+        flush();
+        // Leaving the app is a good moment for the weekly file: it then holds today's changes too.
+        if (s === 'background') runAutoBackup();
+      }
     });
     return () => sub.remove();
-  }, [flush]);
+  }, [flush, runAutoBackup]);
+
+  useEffect(() => {
+    if (!ready) return;
+    const id = setTimeout(() => runAutoBackup(), 3000);
+    return () => clearTimeout(id);
+  }, [ready, runAutoBackup]);
 
   useEffect(() => {
     const next = parseKey(addDays(day, 1));
@@ -200,6 +256,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const lang = data.settings.lang;
   const t = STRINGS[lang] || STRINGS.en;
   const rtl = isRTL(lang);
+  const region = regionOf(data.settings.country);
   const isDark = data.settings.theme === 'dark' || (data.settings.theme === 'system' && scheme === 'dark');
   const colors = isDark ? darkPalette : lightPalette;
 
@@ -225,10 +282,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!ready || !data.settings.onboarded) return;
     const id = setTimeout(() => {
-      syncReminders(latest.current, t, nameOf);
+      syncReminders(latest.current, t, nameOf, backupDueDay(latest.current, metaRef.current));
     }, 1200);
     return () => clearTimeout(id);
-  }, [data.habits, data.logs, data.settings, data.checkIns, day, activeTick, ready, t, nameOf]);
+  }, [data.habits, data.logs, data.settings, data.checkIns, day, activeTick, ready, t, nameOf, meta.lastFileAt, meta.remind]);
 
   // ---------- actions ----------
   const hapticsOn = data.settings.haptics;
@@ -454,16 +511,47 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const resetAll = useCallback(async () => {
     await cancelAllReminders();
-    const s = { ...defaultSettings(), lang: latest.current.settings.lang, theme: latest.current.settings.theme };
+    const s = { ...defaultSettings(), lang: latest.current.settings.lang, theme: latest.current.settings.theme, country: latest.current.settings.country };
     const fresh = emptyData(s);
     latest.current = fresh;
     setData(fresh);
+    metaRef.current = emptyMeta();
+    setMeta(emptyMeta());
     try {
-      await AsyncStorage.multiRemove([KEY, KEY_BAK]);
+      await AsyncStorage.multiRemove([KEY, KEY_BAK, KEY_META]);
     } catch {
       // ignore
     }
   }, []);
+
+  const markFileSaved = useCallback(() => {
+    setMeta((m) => ({ ...m, lastFileAt: new Date().toISOString() }));
+  }, []);
+
+  const chooseFolder = useCallback(async (): Promise<'ok' | 'cancel' | 'fail'> => {
+    const picked = await pickFolder();
+    if (!picked) return 'cancel';
+    const m: BackupMeta = { ...metaRef.current, folderUri: picked.uri, folderLabel: picked.label, autoFiles: [], autoError: undefined };
+    metaRef.current = m;
+    setMeta(m);
+    // Write the first file right away, so the user sees it works.
+    if (!latest.current.habits.length) return 'ok';
+    return runAutoBackup(true) ? 'ok' : 'fail';
+  }, [runAutoBackup]);
+
+  const forgetFolder = useCallback(() => {
+    setMeta((m) => ({ ...m, folderUri: undefined, folderLabel: undefined, autoFiles: [], autoError: undefined, lastAutoAt: undefined }));
+  }, []);
+
+  const setBackupRemind = useCallback((on: boolean) => {
+    setMeta((m) => ({ ...m, remind: on }));
+  }, []);
+
+  const backupOverdue = useMemo(() => {
+    if (!data.settings.onboarded || !data.habits.length) return false;
+    const due = backupDueDay(data, meta);
+    return !!due && due <= day;
+  }, [data, meta, day]);
 
   const habits = useMemo(() => sortedActive(data.habits), [data.habits]);
 
@@ -475,6 +563,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       t,
       lang,
       rtl,
+      region,
+      backup: meta,
+      backupOverdue,
+      markFileSaved,
+      chooseFolder,
+      forgetFolder,
+      runAutoBackup,
+      setBackupRemind,
       colors,
       isDark,
       nameOf,
@@ -501,10 +597,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       replaceAll,
       resetAll,
     }),
-    [ready, data, day, t, lang, rtl, colors, isDark, nameOf, unitOf, habits, tap, setValue, toggle, slip, addCount, saveHabit, deleteHabit, setArchived, move, addTemplates, addTodo, toggleTodo, deleteTodo, startChallenge, leaveChallenge, saveCheckIn, updateSettings, finishOnboarding, replaceAll, resetAll],
+    [ready, data, day, t, lang, rtl, region, meta, backupOverdue, markFileSaved, chooseFolder, forgetFolder, runAutoBackup, setBackupRemind, colors, isDark, nameOf, unitOf, habits, tap, setValue, toggle, slip, addCount, saveHabit, deleteHabit, setArchived, move, addTemplates, addTodo, toggleTodo, deleteTodo, startChallenge, leaveChallenge, saveCheckIn, updateSettings, finishOnboarding, replaceAll, resetAll],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+}
+
+/**
+ * The day the "keep a copy" reminder is due: a week after the last backup file the user
+ * saved, or a week after the first habit when none was saved yet. null = no reminder.
+ */
+export function backupDueDay(d: Data, m: BackupMeta): string | null {
+  if (!m.remind || !d.settings.onboarded || !d.habits.length) return null;
+  if (m.lastFileAt) {
+    const last = new Date(m.lastFileAt);
+    const key = `${last.getFullYear()}-${String(last.getMonth() + 1).padStart(2, '0')}-${String(last.getDate()).padStart(2, '0')}`;
+    return addDays(key, 7);
+  }
+  const first = d.habits.reduce((min, h) => (h.createdAt < min ? h.createdAt : min), d.habits[0].createdAt);
+  return addDays(first, 7);
 }
 
 export function categoryName(t: Strings, c: Category) {

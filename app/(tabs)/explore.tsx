@@ -2,7 +2,8 @@ import { router, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Card, Chip, Icon, Screen, SectionTitle, Txt, useRow } from '../../components/ui';
-import { CHALLENGES, TEMPLATES, pick } from '../../data/library';
+import { CountrySheet, useCountryLabel } from '../../components/CountryPicker';
+import { CHALLENGES, exampleFor, pick, templatesFor } from '../../data/library';
 import { daysBetween } from '../../lib/dates';
 import { categoryName, challengeState, useApp } from '../../lib/store';
 import { CATEGORY_COLOR, CATEGORY_ICON } from '../../lib/theme';
@@ -11,18 +12,20 @@ import { CATEGORIES } from '../../lib/types';
 
 export default function Explore() {
   const app = useApp();
-  const { t, colors, lang, data, day } = app;
+  const { t, colors, lang, data, day, region } = app;
   const row = useRow();
   const params = useLocalSearchParams<{ tab?: string }>();
   const [tab, setTab] = useState<'challenges' | 'ideas'>(params.tab === 'ideas' ? 'ideas' : 'challenges');
   const [cat, setCat] = useState<Category | 'all'>('all');
+  const [countryOpen, setCountryOpen] = useState(false);
+  const country = useCountryLabel();
 
   useEffect(() => {
     if (params.tab === 'ideas' || params.tab === 'challenges') setTab(params.tab);
   }, [params.tab]);
 
   const added = new Set(data.habits.filter((h) => !h.archived && h.templateId).map((h) => h.templateId!));
-  const ideas = TEMPLATES.filter((tp) => cat === 'all' || tp.category === cat);
+  const ideas = templatesFor(region).filter((tp) => cat === 'all' || tp.category === cat);
   const challenges = CHALLENGES.filter((c) => cat === 'all' || c.category === cat);
 
   return (
@@ -47,6 +50,25 @@ export default function Explore() {
           <Chip key={c} label={categoryName(t, c)} icon={CATEGORY_ICON[c]} color={CATEGORY_COLOR[c]} selected={cat === c} onPress={() => setCat(c)} />
         ))}
       </View>
+
+      {tab === 'ideas' ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${t.country}: ${country.name}`}
+          onPress={() => setCountryOpen(true)}
+          style={[styles.note, { flexDirection: row, alignItems: 'center', backgroundColor: colors.accentTint }]}
+        >
+          <Txt size={16} lang="en">
+            {country.flag}
+          </Txt>
+          <Txt size={13} weight="semi" color={colors.textSoft} style={{ flex: 1 }}>
+            {t.suitedTo(country.name)}
+          </Txt>
+          <Txt size={13} weight="bold" color={colors.accent}>
+            {t.change}
+          </Txt>
+        </Pressable>
+      ) : null}
 
       {tab === 'challenges'
         ? challenges.map((c) => {
@@ -100,6 +122,11 @@ export default function Explore() {
                           <Txt size={12} color={colors.muted}>
                             {tp.kind === 'avoid' ? t.kind_avoid : tp.kind === 'count' ? `${tp.target} ${t[`unit_${tp.unit}` as 'unit_glasses'] || ''}` : tp.schedule?.type === 'perWeek' ? t.timesAWeek(tp.schedule.times) : t.everyDay}
                           </Txt>
+                          {exampleFor(tp.id, region, lang) ? (
+                            <Txt size={12} color={colors.textSoft}>
+                              {`${t.forExample} ${exampleFor(tp.id, region, lang)}`}
+                            </Txt>
+                          ) : null}
                         </View>
                         <Pressable
                           accessibilityRole="button"
@@ -131,6 +158,7 @@ export default function Explore() {
           </Txt>
         </Pressable>
       ) : null}
+      <CountrySheet visible={countryOpen} onClose={() => setCountryOpen(false)} />
     </Screen>
   );
 }
